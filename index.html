@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>দোকানের হিসাব খাতা</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#17251f;--line:#cbd9d3;--red:#a8262b;--green:#0f6b4f;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101915;--card:#19251f;--ink:#e6efea;--line:#33463d;--red:#ff8a8a;--green:#63d2a8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hind Siliguri",system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{margin:0 0 12px;color:var(--red);border-bottom:3px double var(--red)}
+h2{font-size:1.1rem;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+label{display:block;margin-bottom:8px}
+input,select,button{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{background:var(--green);color:var(--bg);font-weight:700;cursor:pointer}
+#change{font-size:1.8rem;font-weight:700;text-align:center;margin:8px 0;color:var(--green)}
+#change.due{color:var(--red)}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.row button{width:auto;padding:2px 10px;background:none;color:var(--red)}
+</style>
+</head>
+<body>
+<main>
+<h1>দোকানের হিসাব খাতা</h1>
+<label>তারিখ <input type="date" id="date"></label>
+
+<section>
+<h2>নতুন বিক্রি</h2>
+<form id="sale">
+<label>পণ্য / কাস্টমারের নাম <input id="note" placeholder="না দিলেও চলবে"></label>
+<label>মোট বিল (৳) <input id="bill" type="number" inputmode="decimal" min="0.01" step="0.01" required></label>
+<label>কাস্টমার দিল (৳) <input id="paid" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+<div id="change">ফেরত: ৳০</div>
+<button>বিক্রি সেভ করুন</button>
+</form>
+</section>
+
+<section>
+<h2>মাল কেনা / খরচ</h2>
+<form id="cost">
+<label>বিবরণ <input id="cnote" required></label>
+<label>টাকা (৳) <input id="camt" type="number" inputmode="decimal" min="0.01" step="0.01" required></label>
+<button>খরচ সেভ করুন</button>
+</form>
+</section>
+
+<section><h2>দিনের হিসাব</h2><div id="sum"></div></section>
+<section><h2>লেনদেনের তালিকা</h2><div id="list"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tk = n => '৳' + n.toLocaleString('bn-BD', {maximumFractionDigits: 2});
+const round = n => Math.round(n * 100) / 100;
+let data = [];
+try { data = JSON.parse(localStorage.getItem('dokan') || '[]'); } catch (e) {}
+
+const now = new Date();
+$('date').value = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function save() {
+  try { localStorage.setItem('dokan', JSON.stringify(data)); }
+  catch (e) { alert('হিসাব সেভ করা যায়নি'); }
+  render();
+}
+
+function showChange() {
+  const d = round(Number($('paid').value) - Number($('bill').value));
+  $('change').textContent = d >= 0 ? 'ফেরত: ' + tk(d) : 'বাকি: ' + tk(-d);
+  $('change').className = d < 0 ? 'due' : '';
+}
+$('bill').oninput = $('paid').oninput = showChange;
+
+$('sale').onsubmit = e => {
+  e.preventDefault();
+  data.push({id: Date.now(), date: $('date').value, type: 'sale',
+    note: $('note').value || 'বিক্রি', bill: Number($('bill').value), paid: Number($('paid').value)});
+  e.target.reset(); showChange(); save();
+};
+
+$('cost').onsubmit = e => {
+  e.preventDefault();
+  data.push({id: Date.now(), date: $('date').value, type: 'cost',
+    note: $('cnote').value, bill: Number($('camt').value)});
+  e.target.reset(); save();
+};
+
+function row(text, value) {
+  const div = document.createElement('div');
+  div.className = 'row';
+  const a = document.createElement('span'), b = document.createElement('b');
+  a.textContent = text; b.textContent = value;
+  div.append(a, b);
+  return div;
+}
+
+function render() {
+  const day = data.filter(x => x.date === $('date').value);
+  let sales = 0, due = 0, cost = 0;
+  day.forEach(x => {
+    if (x.type === 'cost') cost += x.bill;
+    else { sales += x.bill; due += Math.max(0, x.bill - x.paid); }
+  });
+  const cash = sales - due;
+  $('sum').replaceChildren(
+    row('মোট বিক্রি', tk(round(sales))),
+    row('নগদ পেয়েছেন', tk(round(cash))),
+    row('বাকি', tk(round(due))),
+    row('কেনা / খরচ', tk(round(cost))),
+    row('হাতে থাকার কথা (নগদ − খরচ)', tk(round(cash - cost)))
+  );
+  $('list').replaceChildren(...day.slice().reverse().map(x => {
+    const info = x.type === 'cost' ? 'খরচ ' + tk(x.bill)
+      : 'বিল ' + tk(x.bill) + ', দিল ' + tk(x.paid);
+    const r = row(x.note, info);
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'মুছুন');
+    del.onclick = () => {
+      if (confirm('এই হিসাবটি মুছবেন?')) { data = data.filter(y => y.id !== x.id); save(); }
+    };
+    r.append(del);
+    return r;
+  }));
+  if (!day.length) $('list').textContent = 'এই তারিখে এখনো কোনো হিসাব নেই।';
+}
+$('date').onchange = render;
+render();
+</script>
+</body>
+</html>
